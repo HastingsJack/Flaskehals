@@ -40,3 +40,16 @@ def neo4j_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NEO4J_USERNAME", "neo4j")
     monkeypatch.setenv("NEO4J_PASSWORD", "secret")
     monkeypatch.setattr("flaskehals.db.open_driver", lambda config: MagicMock())
+
+
+@pytest.fixture(autouse=True)
+def empty_status_overview(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dashboard tests that ignore the charts get an empty overview."""
+    from flaskehals.status_overview import StatusOverview, count_statuses
+
+    monkeypatch.setattr(
+        "flaskehals.status_overview.fetch_status_overview",
+        lambda driver, days, developer: StatusOverview(
+            count_statuses([]), {}, count_statuses([]), {}
+        ),
+    )

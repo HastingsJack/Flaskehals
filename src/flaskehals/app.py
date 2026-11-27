@@ -32,6 +32,8 @@ from flaskehals.specification import (
     load_openrouter_config,
     request_completion,
 )
+from flaskehals.status_charts import render_status_charts
+from flaskehals.status_overview import StatusOverview, fetch_status_overview
 from flaskehals.task_creation_page import keep_draft_state, render_task_creation
 from flaskehals.task_overview_page import render_task_overview
 from flaskehals.task_reassignment import reassign_task_and_labels
@@ -88,6 +90,10 @@ def load_developers() -> list[DeveloperOverview] | None:
 
 def load_developer_graph(name: str) -> DeveloperGraph | None:
     return neo4j_call(fetch_developer_graph, name)
+
+
+def load_status_overview(days: int, developer: str | None) -> StatusOverview:
+    return neo4j_call(fetch_status_overview, days, developer)
 
 
 def reassign_reviewer_on_github(
@@ -172,6 +178,7 @@ def render_dashboard() -> None:
     st.title("Dashboard")
     developers = load_developers()
     if developers is not None:
+        render_status_charts([d.name for d in developers], load_status_overview)
         render_developer_overview(developers, load_developer_graph)
 
 
