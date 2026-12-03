@@ -156,7 +156,7 @@ def parse_decision(
     requested JSON or names someone who may not be recommended.
     """
     try:
-        data = json.loads(_strip_code_fence(reply))
+        data = json.loads(strip_code_fence(reply))
     except ValueError as exc:
         raise InvalidDecisionError("the answer was not valid JSON") from exc
     if not isinstance(data, dict):
@@ -178,7 +178,7 @@ def parse_decision(
     return match, reasoning
 
 
-def _strip_code_fence(text: str) -> str:
+def strip_code_fence(text: str) -> str:
     fenced = re.fullmatch(r"\s*```(?:json)?\s*(.*?)\s*```\s*", text, re.DOTALL)
     return fenced.group(1) if fenced else text.strip()
 

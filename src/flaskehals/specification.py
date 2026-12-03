@@ -130,6 +130,7 @@ def request_completion(
     messages: list[dict[str, str]],
     purpose: str,
     client: httpx.Client | None = None,
+    timeout: float = REQUEST_TIMEOUT_SECONDS,
 ) -> str:
     """Send chat messages to OpenRouter and return the reply text.
 
@@ -142,7 +143,7 @@ def request_completion(
     url = f"{config.base_url}/chat/completions"
 
     owns_client = client is None
-    http = client or httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS)
+    http = client or httpx.Client(timeout=timeout)
     try:
         response = http.post(url, json=payload, headers=headers)
     except httpx.TimeoutException as exc:

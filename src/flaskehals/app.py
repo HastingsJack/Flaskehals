@@ -13,6 +13,8 @@ from neo4j import Driver
 from neo4j.exceptions import DriverError, Neo4jError
 
 from flaskehals.auth import load_auth_config, verify_credentials
+from flaskehals.bottleneck_view import render_bottlenecks
+from flaskehals.bottlenecks import WaitingPullRequest, fetch_waiting_pull_requests
 from flaskehals.dashboard import render_developer_overview
 from flaskehals.db import (
     UNAVAILABLE_MESSAGE,
@@ -22,8 +24,11 @@ from flaskehals.db import (
     open_driver,
 )
 from flaskehals.developer_graph import DeveloperGraph, fetch_developer_graph
+from flaskehals.developer_scoring import DeveloperProfile
 from flaskehals.developers import DeveloperOverview, fetch_developer_overview
-from flaskehals.github import GitHubClient, load_github_config
+from flaskehals.github import GitHubClient, GitHubConfig, load_github_config
+from flaskehals.reviewer_change import change_reviewer
+from flaskehals.reviewer_chat import CHAT_TIMEOUT_SECONDS
 from flaskehals.reviewer_reassignment import reassign_reviewer
 from flaskehals.reviewer_recommendations import fetch_recommendations
 from flaskehals.specification import (
@@ -32,8 +37,10 @@ from flaskehals.specification import (
     load_openrouter_config,
     request_completion,
 )
-from flaskehals.status_charts import render_status_charts
-from flaskehals.status_overview import StatusOverview, fetch_status_overview
+from flaskehals.status_charts import WINDOW_KEY, render_status_charts
+from flaskehals.status_overview import MAX_DAYS, StatusOverview, fetch_status_overview
+from flaskehals.sync import SyncResult, sync_from_github
+from flaskehals.sync_view import render_sync_button
 from flaskehals.task_creation_page import keep_draft_state, render_task_creation
 from flaskehals.task_overview_page import render_task_overview
 from flaskehals.task_reassignment import reassign_task_and_labels
@@ -79,10 +86,17 @@ def neo4j_call[**P, T](
         raise DataStoreError(UNAVAILABLE_MESSAGE) from exc
 
 
-def load_developers() -> list[DeveloperOverview] | None:
+def require_github_config() -> GitHubConfig:
+    config = load_github_config()
+    if config is None:
+        raise DataStoreError(GITHUB_CONFIG_ERROR_MESSAGE)
+    return config
+
+
+def load_developers(days: int) -> list[DeveloperOverview] | None:
     """Fetch developers from Neo4j, or show an error and return None."""
     try:
-        return neo4j_call(fetch_developer_overview)
+        return neo4j_call(fetch_developer_overview, days)
     except DataStoreError as exc:
         st.error(str(exc))
         return None
@@ -90,6 +104,14 @@ def load_developers() -> list[DeveloperOverview] | None:
 
 def load_developer_graph(name: str) -> DeveloperGraph | None:
     return neo4j_call(fetch_developer_graph, name)
+
+
+def load_developer_profiles() -> list[DeveloperProfile]:
+    return neo4j_call(fetch_developer_profiles)
+
+
+def load_waiting_pull_requests() -> list[WaitingPullRequest]:
+    return neo4j_call(fetch_waiting_pull_requests)
 
 
 def load_status_overview(days: int, developer: str | None) -> StatusOverview:
@@ -100,10 +122,7 @@ def reassign_reviewer_on_github(
     task_id: str, pr_number: int, new_reviewer: str, expected_current: str
 ) -> None:
     """Change the reviewer in GitHub and Neo4j. Needs GITHUB_TOKEN to be set."""
-    config = load_github_config()
-    if config is None:
-        raise DataStoreError(GITHUB_CONFIG_ERROR_MESSAGE)
-    with GitHubClient(config) as client:
+    with GitHubClient(require_github_config()) as client:
         neo4j_call(
             reassign_reviewer,
             client,
@@ -118,14 +137,29 @@ def _complete(config: OpenRouterConfig, messages: list[dict[str, str]]) -> str:
     return request_completion(config, messages, "recommendation")
 
 
+def _chat_complete(config: OpenRouterConfig, messages: list[dict[str, str]]) -> str:
+    return request_completion(
+        config, messages, "assistant", timeout=CHAT_TIMEOUT_SECONDS
+    )
+
+
+def change_reviewer_on_github(
+    pr_number: int, new_reviewer: str, expected_current: str
+) -> None:
+    """Change the reviewer label on GitHub and the reviewer in Neo4j."""
+    with GitHubClient(require_github_config()) as client:
+        neo4j_call(change_reviewer, client, pr_number, new_reviewer, expected_current)
+
+
+def sync_now() -> SyncResult:
+    return neo4j_call(sync_from_github, require_github_config())
+
+
 def reassign_task_on_github(
     task_id: str, new_developer: str, expected_current: str
 ) -> None:
     """Re-assign the task and update the dev: label of its open pull requests."""
-    config = load_github_config()
-    if config is None:
-        raise DataStoreError(GITHUB_CONFIG_ERROR_MESSAGE)
-    with GitHubClient(config) as client:
+    with GitHubClient(require_github_config()) as client:
         neo4j_call(
             reassign_task_and_labels, client, task_id, new_developer, expected_current
         )
@@ -176,10 +210,22 @@ def render_login() -> None:
 
 def render_dashboard() -> None:
     st.title("Dashboard")
-    developers = load_developers()
+    github_ready = load_github_config() is not None
+    render_sync_button(sync_now if github_ready else None)
+    # The slider is drawn after the developers are loaded, so read its value
+    # from session state. On the first run it does not exist yet: use its default.
+    days = st.session_state.get(WINDOW_KEY, MAX_DAYS)
+    developers = load_developers(days)
     if developers is not None:
+        openrouter = load_openrouter_config()
+        render_bottlenecks(
+            load_waiting_pull_requests,
+            load_developer_profiles,
+            partial(_chat_complete, openrouter) if openrouter else None,
+            change_reviewer_on_github if github_ready else None,
+        )
         render_status_charts([d.name for d in developers], load_status_overview)
-        render_developer_overview(developers, load_developer_graph)
+        render_developer_overview(developers, load_developer_graph, days)
 
 
 def render_new_task() -> None:

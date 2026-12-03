@@ -16,7 +16,12 @@ from neo4j import Driver
 from neo4j.exceptions import DriverError, Neo4jError
 
 from flaskehals.db import DataStoreError, load_neo4j_config, open_driver
-from flaskehals.github import GitHubClient, GitHubError, load_github_config
+from flaskehals.github import (
+    GitHubClient,
+    GitHubConfig,
+    GitHubError,
+    load_github_config,
+)
 from flaskehals.interpretation import interpret_comment, interpret_labels
 from flaskehals.pull_request_store import (
     SyncedComment,
@@ -54,6 +59,15 @@ def sync(client: GitHubClient, driver: Driver) -> SyncResult:
         pull_requests=len(pull_requests),
         comments=sum(len(pr.comments) for pr in pull_requests),
     )
+
+
+def sync_from_github(driver: Driver, config: GitHubConfig) -> SyncResult:
+    """Run a sync for the app. GitHub failures become a message that is safe to show."""
+    try:
+        with GitHubClient(config) as client:
+            return sync(client, driver)
+    except GitHubError as exc:
+        raise DataStoreError(f"GitHub sync failed, nothing was changed: {exc}") from exc
 
 
 def main() -> int:

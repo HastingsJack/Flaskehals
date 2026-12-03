@@ -8,7 +8,7 @@ Workload definitions (see features/developer-dashboard.feature):
 - assigned tasks: approved tasks assigned to the developer, whether or not
   they have a pull request
 - merge statistics (see features/dashboard/developer-merge-statistics.feature),
-  over rolling windows ending now:
+  over the rolling window of ``days`` ending now:
   - authored and merged: PRs the developer authored that were merged
   - commented and merged: merged PRs the developer wrote a comment on, other
     than their own. Comments are attributed to the PR's reviewer label by the
@@ -34,19 +34,12 @@ COUNT { (d)-[:AUTHORED]->(:PullRequest {state: 'open'}) } AS open_pull_requests,
 
 MERGE_STATS_COLUMNS: LiteralString = """
 COUNT { (d)-[:AUTHORED]->(p:PullRequest)
-        WHERE p.merged_at >= datetime() - duration({days: 7}) }
-    AS authored_merged_7d,
-COUNT { (d)-[:AUTHORED]->(p:PullRequest)
-        WHERE p.merged_at >= datetime() - duration({days: 30}) }
-    AS authored_merged_30d,
+        WHERE p.merged_at >= datetime() - duration({days: $days}) }
+    AS authored_merged,
 COUNT { MATCH (d)-[:WROTE]->(:Comment)-[:ON]->(p:PullRequest)
-        WHERE p.merged_at >= datetime() - duration({days: 7})
+        WHERE p.merged_at >= datetime() - duration({days: $days})
           AND NOT (d)-[:AUTHORED]->(p)
-        RETURN DISTINCT p } AS commented_merged_7d,
-COUNT { MATCH (d)-[:WROTE]->(:Comment)-[:ON]->(p:PullRequest)
-        WHERE p.merged_at >= datetime() - duration({days: 30})
-          AND NOT (d)-[:AUTHORED]->(p)
-        RETURN DISTINCT p } AS commented_merged_30d"""
+        RETURN DISTINCT p } AS commented_merged"""
 
 _DEVELOPER_OVERVIEW: LiteralString = f"""
 MATCH (d:Developer)
@@ -60,10 +53,8 @@ ORDER BY toLower(d.name), d.name
 
 @dataclass(frozen=True)
 class MergeStats:
-    authored_merged_7d: int = 0
-    authored_merged_30d: int = 0
-    commented_merged_7d: int = 0
-    commented_merged_30d: int = 0
+    authored_merged: int = 0
+    commented_merged: int = 0
 
 
 @dataclass(frozen=True)
@@ -76,9 +67,12 @@ class DeveloperOverview:
     merge_stats: MergeStats = MergeStats()
 
 
-def fetch_developer_overview(driver: Driver) -> list[DeveloperOverview]:
-    """Return every developer with workload counts (zero when no work)."""
-    records, _, _ = driver.execute_query(_DEVELOPER_OVERVIEW)
+def fetch_developer_overview(driver: Driver, days: int) -> list[DeveloperOverview]:
+    """Return every developer with workload counts (zero when no work).
+
+    ``days`` is the rolling window of the merged counts only.
+    """
+    records, _, _ = driver.execute_query(_DEVELOPER_OVERVIEW, days=days)
     return [
         DeveloperOverview(
             name=record["name"],
@@ -87,10 +81,8 @@ def fetch_developer_overview(driver: Driver) -> list[DeveloperOverview]:
             review_assignments=record["review_assignments"],
             assigned_tasks=record["assigned_tasks"],
             merge_stats=MergeStats(
-                authored_merged_7d=record["authored_merged_7d"],
-                authored_merged_30d=record["authored_merged_30d"],
-                commented_merged_7d=record["commented_merged_7d"],
-                commented_merged_30d=record["commented_merged_30d"],
+                authored_merged=record["authored_merged"],
+                commented_merged=record["commented_merged"],
             ),
         )
         for record in records

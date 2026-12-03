@@ -53,3 +53,12 @@ def empty_status_overview(monkeypatch: pytest.MonkeyPatch) -> None:
             count_statuses([]), {}, count_statuses([]), {}
         ),
     )
+
+
+@pytest.fixture(autouse=True)
+def nothing_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dashboard tests that ignore the bottlenecks see no waiting pull requests."""
+    monkeypatch.setattr(
+        "flaskehals.bottlenecks.fetch_waiting_pull_requests", lambda driver: []
+    )
+    monkeypatch.setattr("flaskehals.tasks.fetch_developer_profiles", lambda driver: [])

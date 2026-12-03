@@ -27,6 +27,10 @@ def on_dashboard(at: AppTest) -> bool:
     return any(t.value == "Dashboard" for t in at.title)
 
 
+def log_out(at: AppTest) -> AppTest:
+    return next(b for b in at.button if b.label == "Log out").click().run()
+
+
 def submit_login(at: AppTest, username: str, password: str) -> AppTest:
     at.text_input(key="login_username").input(username)
     at.text_input(key="login_password").input(password)
@@ -78,16 +82,14 @@ def test_maintain_authenticated_session() -> None:
 
 @pytest.mark.usefixtures("auth_env")
 def test_log_out() -> None:
-    at = log_in(run_app())
-    at.button[0].click().run()
+    at = log_out(log_in(run_app()))
     assert "authenticated" not in at.session_state
     assert on_login_page(at)
 
 
 @pytest.mark.usefixtures("auth_env")
 def test_prevent_access_after_logout() -> None:
-    at = log_in(run_app())
-    at.button[0].click().run()
+    at = log_out(log_in(run_app()))
     at.run()  # attempt to access the dashboard again
     assert on_login_page(at)
     assert not on_dashboard(at)

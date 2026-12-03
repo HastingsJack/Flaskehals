@@ -14,6 +14,7 @@ from flaskehals.pr_status import PullRequestStatus
 from flaskehals.status_overview import (
     StatusOverview,
     count_statuses,
+    count_task_progress,
     fetch_status_overview,
 )
 
@@ -24,6 +25,14 @@ PEOPLE = [
 ]
 
 pytestmark = pytest.mark.usefixtures("auth_env", "neo4j_env")
+
+
+ZERO_SUMMARY = {
+    "open_pull_requests": 0,
+    "needs_review": 0,
+    "merged": 0,
+    "avg_hours_to_merge": None,
+}
 
 
 class FakeRecord:
@@ -38,13 +47,15 @@ class FakeDriver:
     """Answers each query by a keyword in it, and remembers the parameters."""
 
     def __init__(self, answers: dict[str, list[dict[str, Any]]]) -> None:
-        self.answers = answers
+        self.answers = {"AS avg_hours_to_merge": [ZERO_SUMMARY], **answers}
         self.params: list[dict[str, Any]] = []
+        self.queries: list[str] = []
 
     def execute_query(
         self, query: str, params: dict[str, Any]
     ) -> tuple[Any, None, None]:
         self.params.append(params)
+        self.queries.append(query)
         for keyword, rows in self.answers.items():
             if keyword in query:
                 return [FakeRecord(r) for r in rows], None, None
@@ -77,7 +88,9 @@ def open_dashboard(
 
 def chart_titles(at: AppTest) -> list[str]:
     return [
-        m.value for m in at.markdown if m.value.startswith("**") and " per " in m.value
+        m.value
+        for m in at.markdown
+        if m.value.startswith("**") and (" per " in m.value or "progress" in m.value)
     ]
 
 
@@ -135,14 +148,14 @@ def test_charts_show_totals_that_match_the_bars(
                 {"state": "closed", "draft": False, "merged": True},
             ]
         ),
-        {"approved": 3},
+        {"Not started": 1, "Open PR": 1, "Finished": 1},
         count_statuses([]),
         {},
     )
     at = open_dashboard(monkeypatch, overview)
     assert chart_titles(at) == [
         "**Pull requests per status (2 total)**",
-        "**Tasks per status (3 total)**",
+        "**Task progress (3 total)**",
     ]
 
 
@@ -152,12 +165,12 @@ def test_fetch_counts_tasks_and_pull_requests_from_neo4j() -> None:
             "MATCH (p:PullRequest)": [
                 {"state": "open", "draft": True, "merged": False}
             ],
-            "MATCH (t:Task)": [{"status": "approved", "count": 4}],
+            "MATCH (t:Task)": [{"pull_requests": []}] * 4,
         }
     )
     overview = fetch_status_overview(driver, 30, None)  # type: ignore[arg-type]
     assert overview.pull_requests[PullRequestStatus.DRAFT] == 1
-    assert overview.tasks == {"approved": 4}
+    assert overview.tasks == {"Not started": 4, "Open PR": 0, "Finished": 0}
     assert overview.merged_per_day == {}  # no developer, no activity chart
 
 
@@ -214,9 +227,10 @@ def test_developer_without_activity_shows_message(
     empty = count_statuses([])
     zeros: dict[date, int] = {datetime.now(UTC).date(): 0}
     at = open_dashboard(monkeypatch, StatusOverview(empty, {}, empty, zeros))
-    assert not at.info
+    message = "No activity in the selected period."
+    assert message not in [i.value for i in at.info]
     at.selectbox(key="chart_developer").select("Karen").run()
-    assert [i.value for i in at.info] == ["No activity in the selected period."]
+    assert message in [i.value for i in at.info]
 
 
 # Robustness
@@ -247,3 +261,51 @@ def test_neo4j_failure_shows_error_instead_of_charts(
     assert any("Neo4j" in e.value for e in at.error)
     assert not any("secret" in e.value for e in at.error)
     assert not chart_titles(at)
+
+
+# Task progress pie chart (features/dashboard/task-progress-chart.feature)
+
+OPEN = {"state": "open", "draft": False, "merged": False}
+DRAFT = {"state": "open", "draft": True, "merged": False}
+MERGED = {"state": "closed", "draft": False, "merged": True}
+CLOSED = {"state": "closed", "draft": False, "merged": False}
+
+
+def progress(*pull_requests: dict[str, object]) -> dict[str, int]:
+    task: dict[str, object] = {"pull_requests": list(pull_requests)}
+    return count_task_progress([task])
+
+
+def test_task_without_pull_request_is_not_started() -> None:
+    assert progress()["Not started"] == 1
+
+
+@pytest.mark.parametrize("pull_request", [OPEN, DRAFT])
+def test_task_with_open_or_draft_pull_request_is_in_progress(
+    pull_request: dict[str, object],
+) -> None:
+    assert progress(pull_request)["Open PR"] == 1
+
+
+@pytest.mark.parametrize("pull_request", [MERGED, CLOSED])
+def test_task_with_only_merged_or_closed_pull_requests_is_finished(
+    pull_request: dict[str, object],
+) -> None:
+    assert progress(pull_request, MERGED)["Finished"] == 1
+
+
+def test_open_pull_request_wins_over_finished_ones() -> None:
+    assert progress(MERGED, OPEN) == {"Not started": 0, "Open PR": 1, "Finished": 0}
+
+
+def test_progress_slices_add_up_to_all_tasks() -> None:
+    tasks: list[dict[str, object]] = [
+        {"pull_requests": prs} for prs in ([], [OPEN], [MERGED], [])
+    ]
+    counts = count_task_progress(tasks)
+    assert counts == {"Not started": 2, "Open PR": 1, "Finished": 1}
+    assert sum(counts.values()) == len(tasks)
+
+
+def test_no_tasks_gives_zero_in_every_slice() -> None:
+    assert count_task_progress([]) == {"Not started": 0, "Open PR": 0, "Finished": 0}

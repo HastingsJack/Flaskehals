@@ -20,9 +20,8 @@ from neo4j import Driver
 from neo4j.exceptions import DriverError, Neo4jError
 
 from flaskehals.db import UNAVAILABLE_MESSAGE
-from flaskehals.github import GitHubClient, GitHubError
-from flaskehals.github_labels import change_labels, undo_label_changes
-from flaskehals.pr_planning import reviewer_label_changes
+from flaskehals.github import GitHubClient
+from flaskehals.reviewer_change import change_label_then_save
 from flaskehals.reviewer_recommendations import (
     ReviewerReassignmentError,
     save_reviewer_change,
@@ -51,20 +50,11 @@ def reassign_reviewer(
     except (Neo4jError, DriverError) as exc:
         raise ReviewerReassignmentError(UNAVAILABLE_MESSAGE) from exc
 
-    try:
-        pr = client.get_pull_request(pr_number)
-        if pr.state != "open":
-            raise ReviewerReassignmentError("The pull request is not open any more.")
-        add, remove = reviewer_label_changes(pr.labels, new_reviewer)
-        change_labels(client, pr_number, add, remove)
-    except GitHubError as exc:
-        raise ReviewerReassignmentError(f"GitHub failed: {exc}") from exc
-
-    try:
-        save_reviewer_change(driver, task_id, pr_number, new_reviewer, expected_current)
-    except (Neo4jError, DriverError) as exc:
-        undo_label_changes(client, pr_number, add, remove)
-        raise ReviewerReassignmentError(UNAVAILABLE_MESSAGE) from exc
-    except ReviewerReassignmentError:
-        undo_label_changes(client, pr_number, add, remove)
-        raise
+    change_label_then_save(
+        client,
+        pr_number,
+        new_reviewer,
+        lambda: save_reviewer_change(
+            driver, task_id, pr_number, new_reviewer, expected_current
+        ),
+    )

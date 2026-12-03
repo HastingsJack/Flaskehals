@@ -14,10 +14,8 @@ from flaskehals.developers import (
 )
 
 ZERO_STATS = {
-    "authored_merged_7d": 0,
-    "authored_merged_30d": 0,
-    "commented_merged_7d": 0,
-    "commented_merged_30d": 0,
+    "authored_merged": 0,
+    "commented_merged": 0,
 }
 
 
@@ -45,17 +43,17 @@ def test_fetch_maps_records_including_assigned_tasks() -> None:
         None,
         None,
     )
-    assert fetch_developer_overview(driver) == [
+    assert fetch_developer_overview(driver, 30) == [
         DeveloperOverview("Hans", "hans.png", 2, 1, 2),
         DeveloperOverview("Idle", None, 0, 0, 0),
     ]
-    assert driver.execute_query.call_args.kwargs == {}
+    assert driver.execute_query.call_args.kwargs == {"days": 30}
 
 
 def test_query_is_read_only_and_counts_only_open_pull_requests() -> None:
     driver = MagicMock()
     driver.execute_query.return_value = ([], None, None)
-    fetch_developer_overview(driver)
+    fetch_developer_overview(driver, 30)
     query = driver.execute_query.call_args.args[0]
     assert "state: 'open'" in query
     assert not any(w in query for w in ("CREATE", "MERGE", "SET ", "DELETE"))
@@ -91,27 +89,24 @@ def test_fetch_maps_merge_statistics() -> None:
                 "open_pull_requests": 0,
                 "review_assignments": 0,
                 "assigned_tasks": 0,
-                "authored_merged_7d": 1,
-                "authored_merged_30d": 4,
-                "commented_merged_7d": 2,
-                "commented_merged_30d": 5,
+                "authored_merged": 4,
+                "commented_merged": 5,
             }
         ],
         None,
         None,
     )
-    (developer,) = fetch_developer_overview(driver)
-    assert developer.merge_stats == MergeStats(1, 4, 2, 5)
+    (developer,) = fetch_developer_overview(driver, 30)
+    assert developer.merge_stats == MergeStats(4, 5)
 
 
 def test_merge_statistics_query_definition() -> None:
     driver = MagicMock()
     driver.execute_query.return_value = ([], None, None)
-    fetch_developer_overview(driver)
+    fetch_developer_overview(driver, 30)
     query = driver.execute_query.call_args.args[0]
-    assert "merged_at >= datetime() - duration({days: 7})" in query
-    assert "merged_at >= datetime() - duration({days: 30})" in query
+    assert query.count("merged_at >= datetime() - duration({days: $days})") == 2
     assert "[:WROTE]->(:Comment)-[:ON]->(p:PullRequest)" in query
     assert "NOT (d)-[:AUTHORED]->(p)" in query
-    assert query.count("RETURN DISTINCT p") == 2
+    assert query.count("RETURN DISTINCT p") == 1
     assert not any(w in query for w in ("CREATE", "MERGE (", "SET ", "DELETE"))

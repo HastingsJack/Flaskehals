@@ -286,7 +286,7 @@ def test_developer_without_relationships_shows_message(
     at, _ = open_dashboard(monkeypatch, graph_for)
     at.session_state["graph_expander_Lonely"] = True
     at.run()
-    assert [i.value for i in at.info] == ["This developer has no connected nodes."]
+    assert "This developer has no connected nodes." in [i.value for i in at.info]
 
 
 def test_neo4j_failure_while_expanding_is_contained(
@@ -302,7 +302,7 @@ def test_neo4j_failure_while_expanding_is_contained(
     assert [e.value for e in at.error] == ["Could not reach Neo4j. Is it running?"]
     assert "secret" not in at.error[0].value
     # The rest of the dashboard still renders.
-    assert [m.label for m in at.metric][:3] == [
+    assert [m.label for m in at.metric][4:7] == [
         "Open PRs",
         "Assigned for review",
         "Assigned tasks",
