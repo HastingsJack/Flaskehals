@@ -1,5 +1,6 @@
 """Scenarios from features/task-creation-developer-assignment.feature (AppTest)."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -8,12 +9,13 @@ from neo4j.exceptions import ServiceUnavailable
 from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.element_tree import Button
 
-from flaskehals.developer_scoring import DeveloperProfile
-from flaskehals.models import NewTask, PreviousAssignment, Task
-from flaskehals.reviewer_recommendations import ReviewerRecommendation
-from flaskehals.specification import SpecificationError
+from flaskehals.domain.developer_scoring import DeveloperProfile
+from flaskehals.domain.errors import SpecificationError
+from flaskehals.domain.models import NewTask, PreviousAssignment, Task
+from flaskehals.domain.pr_status import PullRequestStatus
+from flaskehals.domain.reviewer_recommendation import ReviewerRecommendation
 
-APP_PATH = str(Path(__file__).parents[1] / "src" / "flaskehals" / "app.py")
+APP_PATH = str(Path(__file__).parents[1] / "src" / "flaskehals" / "frontend" / "app.py")
 
 PYTHON_DEV = DeveloperProfile(
     "Hans", open_pull_requests=1, history_texts=("Postgres CSV export",)
@@ -38,20 +40,28 @@ class Fakes:
         self.reassign_error: Exception | None = None
         self.reassigned: list[tuple[str, str, str | None]] = []
         monkeypatch.setattr(
-            "flaskehals.specification.generate_specification", self.generate
+            "flaskehals.integrations.specification.generate_specification",
+            self.generate,
         )
         monkeypatch.setattr(
-            "flaskehals.tasks.fetch_developer_profiles", self.fetch_profiles
+            "flaskehals.repositories.tasks.fetch_developer_profiles",
+            self.fetch_profiles,
         )
-        monkeypatch.setattr("flaskehals.tasks.save_approved_task", self.save)
-        monkeypatch.setattr("flaskehals.tasks.fetch_tasks", lambda *a: self.tasks)
-        monkeypatch.setattr("flaskehals.tasks.reassign_task", self.reassign)
         monkeypatch.setattr(
-            "flaskehals.reviewer_recommendations.fetch_recommendations",
+            "flaskehals.repositories.tasks.save_approved_task", self.save
+        )
+        monkeypatch.setattr(
+            "flaskehals.repositories.tasks.fetch_tasks", lambda *a: self.tasks
+        )
+        monkeypatch.setattr(
+            "flaskehals.repositories.tasks.reassign_task", self.reassign
+        )
+        monkeypatch.setattr(
+            "flaskehals.repositories.reviewer_recommendations.fetch_recommendations",
             lambda *a: self.recommendations,
         )
         monkeypatch.setattr(
-            "flaskehals.developers.fetch_developer_overview", lambda *a: []
+            "flaskehals.repositories.developers.fetch_developer_overview", lambda *a: []
         )
 
     def generate(self, config, title, description, spec=None, feedback=None):  # type: ignore[no-untyped-def]
@@ -104,7 +114,12 @@ def open_task_page() -> AppTest:
     return go_to(at, "New task")
 
 
-PAGE_PATHS = {"Dashboard": "", "New task": "new-task", "Tasks": "tasks"}
+PAGE_PATHS = {
+    "Developers": "",
+    "Review Desk": "review-desk",
+    "New task": "new-task",
+    "Tasks": "tasks",
+}
 
 
 def go_to(at: AppTest, page: str) -> AppTest:
@@ -320,7 +335,7 @@ def test_database_failure_on_save_shows_error_and_is_not_reported_saved(
 def test_draft_survives_visiting_another_page(fakes: Fakes) -> None:
     at = generated(open_task_page())
     at.text_area(key="task_spec").input("my edit").run()
-    go_to(at, "Dashboard")
+    go_to(at, "Developers")
     at = go_to(at, "New task")
     assert at.text_area(key="task_spec").value == "my edit"
     assert at.selectbox(key="task_developer").value == "Hans"
@@ -357,7 +372,7 @@ def test_task_overview_empty_and_failure(
     def boom(*args: object) -> list[Task]:
         raise ServiceUnavailable("down")
 
-    monkeypatch.setattr("flaskehals.tasks.fetch_tasks", boom)
+    monkeypatch.setattr("flaskehals.repositories.tasks.fetch_tasks", boom)
     at = at.run()
     assert any("Neo4j" in e.value for e in at.error)
     assert not at.info
@@ -381,6 +396,26 @@ def test_each_assigned_task_offers_reassign(fakes: Fakes) -> None:
     assert [b.label for b in at.button if b.label != "Log out"] == [
         "Re-assign developer"
     ]
+
+
+@pytest.mark.parametrize(
+    ("statuses", "offered"),
+    [
+        ((PullRequestStatus.MERGED,), False),
+        ((PullRequestStatus.CLOSED,), False),
+        ((PullRequestStatus.MERGED, PullRequestStatus.CLOSED), False),
+        ((PullRequestStatus.MERGED, PullRequestStatus.OPEN), True),
+        ((PullRequestStatus.DRAFT,), True),
+        ((), True),
+    ],
+)
+def test_reassign_developer_only_offered_for_unfinished_tasks(
+    fakes: Fakes, statuses: tuple[PullRequestStatus, ...], offered: bool
+) -> None:
+    fakes.tasks = [replace(TASK, pull_request_statuses=statuses)]
+    at = go_to(open_task_page(), "Tasks")
+    labels = [b.label for b in at.button]
+    assert ("Re-assign developer" in labels) is offered
 
 
 def test_reassign_panel_shows_current_developer_and_recommends_another(
@@ -479,5 +514,5 @@ def test_reassignment_notice_is_not_kept_after_leaving_the_page(
     at = reassignment_open(fakes)
     at = button(at, "Confirm re-assignment").click().run()
     assert at.success
-    at = go_to(go_to(at, "Dashboard"), "Tasks")
+    at = go_to(go_to(at, "Developers"), "Tasks")
     assert not at.success

@@ -10,7 +10,7 @@ Feature: Review bottlenecks
   # A waiting pull request is stuck when it has waited longer than the stuck limit.
   # The limit is set with the environment variable STUCK_PR_HOURS (default 48).
   # Everything is calculated from data already synced into Neo4j. No GitHub calls.
-  # The figures describe the current state, so the time window slider does not apply.
+  # The figures describe the current state, so the 14-day time window does not apply.
 
   Background:
     Given the project manager is authenticated
@@ -56,6 +56,10 @@ Feature: Review bottlenecks
     Given STUCK_PR_HOURS is not a positive number
     Then the default of 48 hours should be used
 
+  Scenario: Show the size of each waiting pull request
+    Given a waiting pull request has 520 changed lines
+    Then the list should show its size, marked "Large" as described in pull-request-size.feature
+
   Scenario: Show the reviewer for each waiting pull request
     Given a waiting pull request has the reviewer "Peter"
     Then the list should show "Peter" as its reviewer
@@ -75,20 +79,32 @@ Feature: Review bottlenecks
 
   # Reviewer queues
 
-  Scenario: Show the review queue per reviewer
+  Scenario: Show the review queue per reviewer as a chart
     Given reviewers have waiting pull requests assigned to them
     When I open the dashboard
-    Then each reviewer should be shown with the number of pull requests waiting for them
+    Then each reviewer should be shown as a bar in a chart
+    And each bar should be labelled with the number of pull requests waiting for that reviewer
     And the reviewer with the longest queue should be listed first
 
   Scenario: Show the oldest waiting time per reviewer
     Given a reviewer has several waiting pull requests
-    Then the longest waiting time among them should be shown for that reviewer
+    Then the length of the reviewer's bar should be the longest waiting time among them
+    And the bar should be labelled with the number of pull requests and that waiting time
 
-  Scenario: Highlight an overloaded reviewer in text
+  Scenario: Show the stuck limit in the chart
+    When I open the dashboard
+    Then the chart should show the stuck limit as a line
+    And the bars of reviewers with stuck pull requests should cross that line
+
+  Scenario: Show an overloaded reviewer without relying on colour alone
     Given a reviewer has a queue of stuck pull requests
-    Then the reviewer should be marked with the text "Has stuck pull requests"
-    And the meaning should not rely on colour alone
+    Then the reviewer's bar should cross the stuck limit line
+    So that the meaning does not rely on colour alone
+
+  Scenario: Show the waiting time in the chart in hours
+    Given a reviewer's longest waiting pull request has waited 62 hours
+    Then the reviewer's bar should be labelled "62h"
+    And not in days, so the label matches the hours on the axis and the stuck limit
 
   # Data and robustness
 

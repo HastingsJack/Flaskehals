@@ -9,22 +9,11 @@ from conftest import TEST_PASSWORD, TEST_USERNAME
 from neo4j.exceptions import ServiceUnavailable
 from streamlit.testing.v1 import AppTest
 
-from flaskehals.developer_graph import (
-    DeveloperGraph,
-    GraphEdge,
-    GraphNode,
-    fetch_developer_graph,
-)
-from flaskehals.developers import DeveloperOverview
-from flaskehals.graph_view import (
-    FALLBACK_COLOR,
-    build_agraph,
-    graph_legend,
-    label_color,
-    node_caption,
-)
+from flaskehals.domain.developer_graph import DeveloperGraph, GraphEdge, GraphNode
+from flaskehals.domain.developers import DeveloperOverview
+from flaskehals.repositories.developer_graph import fetch_developer_graph
 
-APP_PATH = str(Path(__file__).parents[1] / "src" / "flaskehals" / "app.py")
+APP_PATH = str(Path(__file__).parents[1] / "src" / "flaskehals" / "frontend" / "app.py")
 
 pytestmark = pytest.mark.usefixtures("auth_env", "neo4j_env")
 
@@ -168,41 +157,6 @@ def test_graph_counts_match_dashboard_workload_counts() -> None:
     assert by_id["t1"].properties["status"] == "approved"
 
 
-def test_nodes_with_same_label_share_colour_and_labels_differ() -> None:
-    assert label_color("PullRequest") == label_color("PullRequest")
-    colours = {label_color(n.labels[0]) for n in FULL_GRAPH.nodes}
-    assert len(colours) == 4
-    assert label_color("Unknown") == FALLBACK_COLOR
-
-
-def test_node_captions_use_name_or_title() -> None:
-    assert node_caption(HANS) == "Hans"
-    assert node_caption(PR) == "#7 Fix login"
-    assert node_caption(LABEL) == "bug"
-    assert node_caption(GraphNode("x", ("Thing",), {})) == "Thing"
-    long = GraphNode("y", ("Task",), {"title": "x" * 100})
-    assert len(node_caption(long)) <= 24
-
-
-def test_agraph_has_labelled_directed_edges_and_larger_developer() -> None:
-    nodes, edges, config = build_agraph(FULL_GRAPH)
-    assert not hasattr(config, "edges")  # arrowheads not disabled: directed
-    assert {e.__dict__["label"] for e in edges} == {
-        "AUTHORED",
-        "ASSIGNED_TO_REVIEW",
-        "ASSIGNED_TO",
-        "HAS_LABEL",
-    }
-    sizes = {n.id: n.size for n in nodes}
-    assert sizes["d1"] > sizes["p1"]
-
-
-def test_legend_lists_labels_and_relationship_types() -> None:
-    labels, types = graph_legend(FULL_GRAPH)
-    assert labels == ["Developer", "Label", "PullRequest", "Task"]
-    assert "HAS_LABEL" in types and "AUTHORED" in types
-
-
 PEOPLE = [
     DeveloperOverview("Hans", None, 1, 1, 1),
     DeveloperOverview("Lonely", None, 0, 0, 0),
@@ -220,9 +174,11 @@ def open_dashboard(
         return graph_for(name)
 
     monkeypatch.setattr(
-        "flaskehals.developers.fetch_developer_overview", lambda *a: PEOPLE
+        "flaskehals.repositories.developers.fetch_developer_overview", lambda *a: PEOPLE
     )
-    monkeypatch.setattr("flaskehals.developer_graph.fetch_developer_graph", fake_graph)
+    monkeypatch.setattr(
+        "flaskehals.repositories.developer_graph.fetch_developer_graph", fake_graph
+    )
     at = AppTest.from_file(APP_PATH).run()
     at.text_input(key="login_username").input(TEST_USERNAME)
     at.text_input(key="login_password").input(TEST_PASSWORD)

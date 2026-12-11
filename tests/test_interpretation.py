@@ -1,10 +1,11 @@
 import pytest
 
-from flaskehals.interpretation import (
+from flaskehals.domain.interpretation import (
     LabelInfo,
     ReviewOutcome,
     interpret_comment,
     interpret_labels,
+    is_ready_marker,
 )
 
 
@@ -78,3 +79,16 @@ def test_comments_without_review_outcome(body: str) -> None:
 
 def test_no_outcome_without_assigned_reviewer() -> None:
     assert interpret_comment("[APPROVED] Looks good", None) is None
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("[READY_FOR_REVIEW] Fixed", True),
+        ("  [READY_FOR_REVIEW]", True),
+        ("Ready for review now", False),
+        ("[APPROVED] Looks good", False),
+    ],
+)
+def test_ready_marker(body: str, expected: bool) -> None:
+    assert is_ready_marker(body) is expected

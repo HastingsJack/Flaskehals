@@ -8,9 +8,9 @@ from neo4j.exceptions import ServiceUnavailable
 from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.element_tree import Metric
 
-from flaskehals.developers import DeveloperOverview, MergeStats
+from flaskehals.domain.developers import DeveloperOverview, MergeStats
 
-APP_PATH = str(Path(__file__).parents[1] / "src" / "flaskehals" / "app.py")
+APP_PATH = str(Path(__file__).parents[1] / "src" / "flaskehals" / "frontend" / "app.py")
 
 
 def open_dashboard(
@@ -22,7 +22,9 @@ def open_dashboard(
         calls.append(args)
         return developers
 
-    monkeypatch.setattr("flaskehals.developers.fetch_developer_overview", fake_fetch)
+    monkeypatch.setattr(
+        "flaskehals.repositories.developers.fetch_developer_overview", fake_fetch
+    )
     at = AppTest.from_file(APP_PATH).run()
     at.text_input(key="login_username").input(TEST_USERNAME)
     at.text_input(key="login_password").input(TEST_PASSWORD)
@@ -104,7 +106,9 @@ def test_neo4j_failure_shows_error_not_empty_state(
     def boom(*args: object) -> list[DeveloperOverview]:
         raise ServiceUnavailable("down")
 
-    monkeypatch.setattr("flaskehals.developers.fetch_developer_overview", boom)
+    monkeypatch.setattr(
+        "flaskehals.repositories.developers.fetch_developer_overview", boom
+    )
     at = AppTest.from_file(APP_PATH).run()
     at.text_input(key="login_username").input(TEST_USERNAME)
     at.text_input(key="login_password").input(TEST_PASSWORD)
@@ -118,7 +122,9 @@ def test_missing_neo4j_configuration_fails_securely(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("NEO4J_PASSWORD")
-    monkeypatch.setattr("flaskehals.developers.fetch_developer_overview", lambda *a: [])
+    monkeypatch.setattr(
+        "flaskehals.repositories.developers.fetch_developer_overview", lambda *a: []
+    )
     at = AppTest.from_file(APP_PATH).run()
     at.text_input(key="login_username").input(TEST_USERNAME)
     at.text_input(key="login_password").input(TEST_PASSWORD)
@@ -149,3 +155,20 @@ def test_merge_statistics_are_displayed(monkeypatch: pytest.MonkeyPatch) -> None
 def test_merge_statistics_default_to_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     at = open_dashboard(monkeypatch, [DeveloperOverview("Idle", None, 0, 0, 0)])
     assert [m.value for m in developer_metrics(at) if "merged" in m.label] == ["0"] * 2
+
+
+def test_role_and_level_shown_with_fallback_when_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    at = open_dashboard(
+        monkeypatch,
+        [
+            DeveloperOverview(
+                "Hans", None, 0, 0, role="Full-stack", experience_level="senior"
+            ),
+            DeveloperOverview("Ole", None, 0, 0),
+        ],
+    )
+    captions = [c.value for c in at.caption]
+    assert "Full-stack · senior" in captions
+    assert "not recorded · not recorded" in captions

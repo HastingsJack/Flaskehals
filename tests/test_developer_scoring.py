@@ -1,6 +1,6 @@
 """Assignment scenarios from features/task-creation-developer-assignment.feature."""
 
-from flaskehals.developer_scoring import (
+from flaskehals.domain.developer_scoring import (
     DeveloperProfile,
     extract_keywords,
     recommend_developer,

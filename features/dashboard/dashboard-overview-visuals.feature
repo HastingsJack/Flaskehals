@@ -7,7 +7,7 @@ Feature: Visual PR review overview on the dashboard
   # Follows the layout of the mockup the user supplied:
   #   statistics cards, a trend chart, a status chart, reviewer workload and a PR list.
   # Everything is calculated from data already synced into Neo4j. No GitHub calls.
-  # The time window slider and developer filter from pr-task-status-dashboard.feature
+  # The 14-day time window and developer filter from pr-task-status-dashboard.feature
   # apply to the cards, charts and list. Reviewer workload is the current state.
   # This feature replaces the vega-lite task pie chart from task-progress-chart.feature
   # with a plotly chart. The progress rule (Not started, Open PR, Finished) is unchanged.
@@ -33,8 +33,8 @@ Feature: Visual PR review overview on the dashboard
     And an approved pull request should not be counted
 
   Scenario: Merged card follows the time window
-    When I set the slider to 7 days
-    Then "Merged" should be the number of pull requests merged in the last 7 days
+    When I open the dashboard
+    Then "Merged" should be the number of pull requests merged in the last 14 days
 
   Scenario: Average time to merge
     Given pull requests were merged inside the time window
@@ -46,7 +46,7 @@ Feature: Visual PR review overview on the dashboard
   Scenario: Show the pull request trend chart
     When I open the dashboard
     Then a line chart should show opened and merged pull requests per day
-    And it should cover exactly the selected time window
+    And it should cover exactly the time window
     And days without activity should be displayed as zero
 
   Scenario: Show the pull request status chart

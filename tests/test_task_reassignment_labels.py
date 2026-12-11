@@ -10,12 +10,12 @@ from neo4j.exceptions import ServiceUnavailable
 from test_task_creation import Fakes, button, fakes, go_to, open_task_page  # noqa: F401
 from test_task_reviews import TASK, rec
 
-from flaskehals import task_reassignment as module
-from flaskehals.db import DataStoreError
-from flaskehals.tasks import (
+from flaskehals.domain.errors import DataStoreError
+from flaskehals.repositories.tasks import (
     fetch_open_pull_request_numbers,
     reassign_task,
 )
+from flaskehals.services import task_reassignment as module
 
 pytestmark = pytest.mark.usefixtures("auth_env", "neo4j_env")
 
@@ -222,7 +222,7 @@ def test_page_has_no_notice_when_github_updates_the_labels(
     monkeypatch.setenv("GITHUB_TOKEN", "t")
     monkeypatch.setenv("GITHUB_REPOSITORY", "octo/repo")
     monkeypatch.setattr(
-        "flaskehals.task_reassignment.reassign_task_and_labels",
+        "flaskehals.services.task_reassignment.reassign_task_and_labels",
         lambda *args: None,
     )
     at = open_reassignment(fakes, reviews=True)

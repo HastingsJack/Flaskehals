@@ -21,9 +21,10 @@ Feature: Reviewer chat
 
   # The chat
 
-  Scenario: Show the chat under the tables
+  Scenario: Show the chat under the waiting list
     When I open the dashboard
-    Then a chat should be displayed below the review queue per reviewer
+    Then a chat should be displayed below the waiting list
+    And the review queue per reviewer should be displayed below the chat
     And it should have a message box and a short hint of what I can ask
 
   Scenario: Keep the conversation while I use the dashboard
@@ -67,7 +68,7 @@ Feature: Reviewer chat
     Given I confirmed a change of reviewer
     Then the waiting table should show the new reviewer
     And the review queue per reviewer should show one less pull request for "Peter" and one more for "Karen"
-    And the "Suggestion" column should be recalculated for all stuck pull requests
+    And the "Suggested reviewer" column should be recalculated for all stuck pull requests
     And the pile-on counting should use the new workload
 
   Scenario: Only the reviewer label is touched

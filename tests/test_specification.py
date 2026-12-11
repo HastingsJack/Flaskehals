@@ -6,16 +6,18 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from flaskehals.specification import (
+from flaskehals.domain.errors import SpecificationError
+from flaskehals.domain.task_input import validate_task_input
+from flaskehals.integrations.openrouter import (
     DEFAULT_MODEL,
-    SECTIONS,
     OpenRouterConfig,
-    SpecificationError,
-    build_messages,
-    generate_specification,
     load_openrouter_config,
 )
-from flaskehals.task_input import validate_task_input
+from flaskehals.integrations.specification import (
+    SECTIONS,
+    build_messages,
+    generate_specification,
+)
 
 CONFIG = OpenRouterConfig(api_key="sk-test", base_url="https://example.test/api/v1")
 
@@ -111,6 +113,58 @@ def test_error_messages_never_contain_the_api_key() -> None:
             CONFIG, "T", "D", client=client_with(lambda r: httpx.Response(401))
         )
     assert "sk-test" not in str(info.value)
+
+
+FALLBACK_CONFIG = OpenRouterConfig(
+    "sk-test", "primary", "https://example.test/api/v1", ("backup-1", "backup-2")
+)
+
+
+def models_tried(failing: set[str]) -> tuple[list[str], Callable[..., str]]:
+    tried: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        model = json.loads(request.content)["model"]
+        tried.append(model)
+        return httpx.Response(429) if model in failing else ok(f"from {model}")
+
+    return tried, lambda config: generate_specification(
+        config, "T", "D", client=client_with(handler)
+    )
+
+
+def test_primary_model_answers_without_calling_backups() -> None:
+    tried, generate = models_tried(failing=set())
+    assert generate(FALLBACK_CONFIG) == "from primary"
+    assert tried == ["primary"]
+
+
+def test_backup_models_are_tried_in_order() -> None:
+    tried, generate = models_tried(failing={"primary", "backup-1"})
+    assert generate(FALLBACK_CONFIG) == "from backup-2"
+    assert tried == ["primary", "backup-1", "backup-2"]
+
+
+def test_fails_safely_when_every_model_fails() -> None:
+    tried, generate = models_tried(failing={"primary", "backup-1", "backup-2"})
+    with pytest.raises(SpecificationError):
+        generate(FALLBACK_CONFIG)
+    assert tried == ["primary", "backup-1", "backup-2"]
+
+
+def test_without_backups_a_failing_primary_fails() -> None:
+    tried, generate = models_tried(failing={"primary"})
+    with pytest.raises(SpecificationError):
+        generate(OpenRouterConfig("sk-test", "primary", "https://example.test/api/v1"))
+    assert tried == ["primary"]
+
+
+def test_config_reads_backup_models_in_order() -> None:
+    config = load_openrouter_config(
+        {"OPENROUTER_API_KEY": "k", "OPENROUTER_FALLBACK_MODELS": " a ,, b "}
+    )
+    assert config is not None
+    assert config.fallback_models == ("a", "b")
 
 
 def test_config_requires_api_key() -> None:

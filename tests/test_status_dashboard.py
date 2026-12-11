@@ -9,16 +9,16 @@ from conftest import TEST_PASSWORD, TEST_USERNAME
 from neo4j.exceptions import ServiceUnavailable
 from streamlit.testing.v1 import AppTest
 
-from flaskehals.developers import DeveloperOverview
-from flaskehals.pr_status import PullRequestStatus
-from flaskehals.status_overview import (
+from flaskehals.domain.developers import DeveloperOverview
+from flaskehals.domain.pr_status import PullRequestStatus
+from flaskehals.domain.status_overview import (
     StatusOverview,
     count_statuses,
     count_task_progress,
-    fetch_status_overview,
 )
+from flaskehals.repositories.status_overview import fetch_status_overview
 
-APP_PATH = str(Path(__file__).parents[1] / "src" / "flaskehals" / "app.py")
+APP_PATH = str(Path(__file__).parents[1] / "src" / "flaskehals" / "frontend" / "app.py")
 PEOPLE = [
     DeveloperOverview("Hans", None, 0, 0, 0),
     DeveloperOverview("Karen", None, 0, 0, 0),
@@ -74,9 +74,11 @@ def open_dashboard(
             calls.append((days, developer))
         return overview or StatusOverview(empty, {}, empty, {})
 
-    monkeypatch.setattr("flaskehals.status_overview.fetch_status_overview", fake_fetch)
     monkeypatch.setattr(
-        "flaskehals.developers.fetch_developer_overview", lambda *a: PEOPLE
+        "flaskehals.repositories.status_overview.fetch_status_overview", fake_fetch
+    )
+    monkeypatch.setattr(
+        "flaskehals.repositories.developers.fetch_developer_overview", lambda *a: PEOPLE
     )
     at = AppTest.from_file(APP_PATH).run()
     at.text_input(key="login_username").input(TEST_USERNAME)
@@ -94,35 +96,19 @@ def chart_titles(at: AppTest) -> list[str]:
     ]
 
 
-# Time window slider
+# Time window
 
 
-def test_slider_defaults_to_30_days_within_1_to_30(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    slider = open_dashboard(monkeypatch).slider(key="window_days")
-    assert (slider.value, slider.min, slider.max) == (30, 1, 30)
-
-
-def test_slider_sets_the_window_for_every_query(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_every_query_uses_the_14_day_window(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[int, str | None]] = []
-    at = open_dashboard(monkeypatch, calls=calls)
-    at.slider(key="window_days").set_value(7).run()
-    assert calls[-1] == (7, None)
+    open_dashboard(monkeypatch, calls=calls)
+    assert calls == [(14, None)]
 
 
 def test_only_items_inside_the_window_are_requested() -> None:
     driver = FakeDriver({})
     fetch_status_overview(driver, 7, None)  # type: ignore[arg-type]
     assert {p["days"] for p in driver.params} == {7}
-
-
-@pytest.mark.parametrize("days", [0, 31])
-def test_window_outside_1_to_30_days_is_rejected(days: int) -> None:
-    with pytest.raises(ValueError):
-        fetch_status_overview(FakeDriver({}), days, None)  # type: ignore[arg-type]
 
 
 # Status charts
@@ -193,7 +179,7 @@ def test_selecting_a_developer_filters_and_adds_developer_charts(
     calls: list[tuple[int, str | None]] = []
     at = open_dashboard(monkeypatch, calls=calls)
     at.selectbox(key="chart_developer").select("Hans").run()
-    assert calls[-1] == (30, "Hans")
+    assert calls[-1] == (14, "Hans")
     assert "**Pull requests merged per day by Hans**" in [m.value for m in at.markdown]
     assert "**Review assignments for Hans**" in [m.value for m in at.markdown]
 
@@ -205,7 +191,7 @@ def test_clearing_the_filter_includes_everyone_again(
     at = open_dashboard(monkeypatch, calls=calls)
     at.selectbox(key="chart_developer").select("Hans").run()
     at.selectbox(key="chart_developer").select("All developers").run()
-    assert calls[-1] == (30, None)
+    assert calls[-1] == (14, None)
 
 
 def test_merged_per_day_covers_the_window_with_zeros() -> None:
@@ -227,21 +213,13 @@ def test_developer_without_activity_shows_message(
     empty = count_statuses([])
     zeros: dict[date, int] = {datetime.now(UTC).date(): 0}
     at = open_dashboard(monkeypatch, StatusOverview(empty, {}, empty, zeros))
-    message = "No activity in the selected period."
+    message = "No activity in the last 14 days."
     assert message not in [i.value for i in at.info]
     at.selectbox(key="chart_developer").select("Karen").run()
     assert message in [i.value for i in at.info]
 
 
 # Robustness
-
-
-def test_charts_are_above_the_developer_rows(monkeypatch: pytest.MonkeyPatch) -> None:
-    at = open_dashboard(monkeypatch)
-    values = [m.value for m in at.markdown]
-    assert values.index("**Pull requests per status (0 total)**") < values.index(
-        "**Hans**"
-    )
 
 
 def test_neo4j_failure_shows_error_instead_of_charts(
@@ -251,9 +229,11 @@ def test_neo4j_failure_shows_error_instead_of_charts(
         raise ServiceUnavailable("secret internal detail")
 
     monkeypatch.setattr(
-        "flaskehals.developers.fetch_developer_overview", lambda *a: PEOPLE
+        "flaskehals.repositories.developers.fetch_developer_overview", lambda *a: PEOPLE
     )
-    monkeypatch.setattr("flaskehals.status_overview.fetch_status_overview", boom)
+    monkeypatch.setattr(
+        "flaskehals.repositories.status_overview.fetch_status_overview", boom
+    )
     at = AppTest.from_file(APP_PATH).run()
     at.text_input(key="login_username").input(TEST_USERNAME)
     at.text_input(key="login_password").input(TEST_PASSWORD)

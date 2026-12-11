@@ -4,9 +4,9 @@ import httpx
 import pytest
 from fake_github import FakeGitHub, comment_json, pr_json
 
-from flaskehals.github import GitHubError, RateLimitError
-from flaskehals.interpretation import LabelInfo, ReviewOutcome
-from flaskehals.sync import fetch_pull_requests, main, sync
+from flaskehals.domain.interpretation import LabelInfo, ReviewOutcome
+from flaskehals.integrations.github import GitHubError, RateLimitError
+from flaskehals.services.sync import fetch_pull_requests, main, sync
 
 
 def test_fetch_combines_pull_requests_labels_and_comments() -> None:

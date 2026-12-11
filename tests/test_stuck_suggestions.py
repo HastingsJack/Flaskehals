@@ -1,8 +1,8 @@
 """Scenarios from features/dashboard/stuck-pr-suggestions.feature."""
 
-from flaskehals.bottlenecks import ReviewerQueue, WaitingPullRequest
-from flaskehals.developer_scoring import DeveloperProfile
-from flaskehals.stuck_suggestions import (
+from flaskehals.domain.bottlenecks import ReviewerQueue, WaitingPullRequest
+from flaskehals.domain.developer_scoring import DeveloperProfile
+from flaskehals.domain.stuck_suggestions import (
     NO_SUGGESTION,
     Suggestion,
     explanation_facts,

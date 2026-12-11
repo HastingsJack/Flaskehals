@@ -1,7 +1,7 @@
 import pytest
 from conftest import TEST_PASSWORD, TEST_PASSWORD_HASH, TEST_USERNAME
 
-from flaskehals.auth import AuthConfig, load_auth_config, verify_credentials
+from flaskehals.services.auth import AuthConfig, load_auth_config, verify_credentials
 
 VALID_ENV = {"AUTH_USERNAME": TEST_USERNAME, "AUTH_PASSWORD_HASH": TEST_PASSWORD_HASH}
 

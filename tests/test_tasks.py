@@ -1,14 +1,15 @@
 """Neo4j persistence for tasks (features/task-creation-developer-assignment.feature)."""
 
+from collections.abc import Mapping
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
-from flaskehals.db import DataStoreError
-from flaskehals.developer_scoring import DeveloperProfile
-from flaskehals.models import NewTask, Task
-from flaskehals.tasks import (
+from flaskehals.domain.developer_scoring import DeveloperProfile
+from flaskehals.domain.errors import DataStoreError
+from flaskehals.domain.models import NewTask, Task
+from flaskehals.repositories.tasks import (
     fetch_developer_profiles,
     fetch_tasks,
     reassign_task,
@@ -92,6 +93,7 @@ def test_fetch_developer_profiles_maps_records_and_drops_null_history() -> None:
             {
                 "name": "Hans",
                 "experience_level": "senior",
+                "role": "Full-stack",
                 "open_pull_requests": 1,
                 "review_assignments": 2,
                 "assigned_tasks": 3,
@@ -100,6 +102,7 @@ def test_fetch_developer_profiles_maps_records_and_drops_null_history() -> None:
             {
                 "name": "New",
                 "experience_level": None,
+                "role": None,
                 "open_pull_requests": 0,
                 "review_assignments": 0,
                 "assigned_tasks": 0,
@@ -110,12 +113,14 @@ def test_fetch_developer_profiles_maps_records_and_drops_null_history() -> None:
         None,
     )
     assert fetch_developer_profiles(driver) == [
-        DeveloperProfile("Hans", 1, 2, 3, "senior", ("Fix login", "python")),
+        DeveloperProfile(
+            "Hans", 1, 2, 3, "senior", "Full-stack", ("Fix login", "python")
+        ),
         DeveloperProfile("New"),
     ]
 
 
-def reassign_with(state: dict[str, str | None] | None) -> tuple[MagicMock, MagicMock]:
+def reassign_with(state: Mapping[str, object] | None) -> tuple[MagicMock, MagicMock]:
     tx = MagicMock()
     tx.run.return_value.single.return_value = state
     session = MagicMock()
@@ -153,6 +158,16 @@ def test_reassign_refuses_invalid_changes_without_writing(
     assert tx.run.call_count == 1  # only the read; nothing written
 
 
+def test_reassign_refuses_a_task_that_finished_after_the_form_opened() -> None:
+    merged = {"state": "closed", "draft": False, "merged": True}
+    driver, tx = reassign_with(
+        {"current": "Peter", "target": "Hans", "pull_requests": [merged]}
+    )
+    with pytest.raises(DataStoreError, match="Finished tasks"):
+        reassign_task(driver, "1", "Hans", "Peter")
+    assert tx.run.call_count == 1
+
+
 def test_fetch_tasks_orders_previous_assignments_chronologically() -> None:
     record = MagicMock()
     record.data.return_value = {
@@ -171,7 +186,7 @@ def test_fetch_tasks_orders_previous_assignments_chronologically() -> None:
 
 
 def test_fetch_tasks_query_orders_by_task_number() -> None:
-    from flaskehals.tasks import _FETCH_TASKS
+    from flaskehals.repositories.tasks import _FETCH_TASKS
 
     assert "ORDER BY t.number" in _FETCH_TASKS
     assert "created_at DESC" not in _FETCH_TASKS

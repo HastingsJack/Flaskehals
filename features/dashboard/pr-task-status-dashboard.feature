@@ -11,6 +11,9 @@ Feature: Pull request and task status charts on the dashboard
   # PR statuses follow task-github-status-in-title.feature: Draft, Open, Merged, Closed.
   # Task statuses are the statuses stored on the task in Neo4j.
   # An item is inside the time window when it was created or updated within it.
+  # The time window is a fixed 14 days, the same for every statistic in the
+  # application (WINDOW_DAYS). It replaces the earlier 1-30 day slider, so the
+  # figures on every page cover the same period and are easy to compare.
 
   Background:
     Given the project manager is authenticated
@@ -21,33 +24,26 @@ Feature: Pull request and task status charts on the dashboard
 
   Scenario: The charts are shown at the top of the developer dashboard
     When I open the developer dashboard
-    Then the time window slider, the developer filter and the charts should be displayed above the developer rows
+    Then the developer filter and the charts should be displayed above the developer rows
     And the developer rows should still be displayed below them
 
-  # Time window slider
+  # Time window
 
-  Scenario: The slider defaults to the full 30 days
+  Scenario: The charts cover the last 14 days
     When I open the developer dashboard
-    Then a time window slider should be displayed
-    And it should be set to 30 days
+    Then no time window slider should be displayed
+    And a note should state that the figures cover the last 14 days
 
-  Scenario: The slider range is 1 to 30 days
-    When I open the developer dashboard
-    Then the slider should not allow fewer than 1 day
-    And the slider should not allow more than 30 days
-    And the selected number of days should be displayed next to the slider
-
-  Scenario: Narrow the time window
+  Scenario: Only items inside the window are counted
     Given a pull request was updated 3 days ago
     And another pull request was updated 20 days ago
-    When I set the slider to 7 days
+    When I open the developer dashboard
     Then the pull request chart should include the first pull request
     And it should not include the second pull request
-    And the totals should be updated to match
 
   Scenario: The window applies to all charts
-    When I change the slider
-    Then the pull request chart, the task chart, the review chart and the activity chart should all use the new window
+    When I open the developer dashboard
+    Then the pull request chart, the task chart, the review chart and the activity chart should all use the 14-day window
     And the window should be a rolling period ending now
 
   # Status charts
@@ -98,12 +94,11 @@ Feature: Pull request and task status charts on the dashboard
     Given the developer "Hans" has merged pull requests
     When I select the developer "Hans"
     Then a chart should show the number of pull requests merged by "Hans" per day
-    And the chart should cover the selected time window
+    And the chart should cover the time window
     And days without merged pull requests should be displayed as zero
 
-  Scenario: The activity chart follows the slider
+  Scenario: The activity chart covers the window
     Given I have selected the developer "Hans"
-    When I set the slider to 14 days
     Then the activity chart should show exactly 14 days
 
   Scenario: Switch between developers

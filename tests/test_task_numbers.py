@@ -5,15 +5,15 @@ from unittest.mock import MagicMock
 import pytest
 from neo4j.exceptions import ConstraintError
 
-from flaskehals.models import NewTask, Task
-from flaskehals.task_numbers import (
+from flaskehals.domain.models import NewTask, Task
+from flaskehals.domain.task_numbers import (
     format_task_number,
     parse_branch_task_number,
     parse_number_query,
     task_for_branch,
 )
-from flaskehals.task_search import search_tasks
-from flaskehals.tasks import fetch_tasks, save_approved_task
+from flaskehals.domain.task_search import search_tasks
+from flaskehals.repositories.tasks import fetch_tasks, save_approved_task
 
 NEW_TASK = NewTask("T", "D", "S", "Peter", "Hans")
 

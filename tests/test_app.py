@@ -6,13 +6,15 @@ import pytest
 from conftest import TEST_PASSWORD, TEST_USERNAME
 from streamlit.testing.v1 import AppTest
 
-APP_PATH = str(Path(__file__).parents[1] / "src" / "flaskehals" / "app.py")
+APP_PATH = str(Path(__file__).parents[1] / "src" / "flaskehals" / "frontend" / "app.py")
 
 
 @pytest.fixture(autouse=True)
 def no_developers(neo4j_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
     """Login tests don't care about developers; avoid touching a real Neo4j."""
-    monkeypatch.setattr("flaskehals.developers.fetch_developer_overview", lambda *a: [])
+    monkeypatch.setattr(
+        "flaskehals.repositories.developers.fetch_developer_overview", lambda *a: []
+    )
 
 
 def run_app() -> AppTest:
@@ -24,7 +26,7 @@ def on_login_page(at: AppTest) -> bool:
 
 
 def on_dashboard(at: AppTest) -> bool:
-    return any(t.value == "Dashboard" for t in at.title)
+    return any(t.value == "Developers" for t in at.title)
 
 
 def log_out(at: AppTest) -> AppTest:
@@ -133,21 +135,22 @@ def open_page(at: AppTest, url_path: str) -> AppTest:
 def test_navigation_lists_all_pages_and_no_radio() -> None:
     at = log_in(run_app())
     titles = [info.get("page_name") for info in at._registered_pages.values()]
-    assert titles == ["Dashboard", "New task", "Tasks"]
+    assert titles == ["Developers", "Review Desk", "New task", "Tasks"]
     assert not at.radio
 
 
 @pytest.mark.usefixtures("auth_env")
-def test_dashboard_is_default_page() -> None:
+def test_developers_is_default_page() -> None:
     at = log_in(run_app())
     assert on_dashboard(at)
 
 
 @pytest.mark.usefixtures("auth_env")
 def test_each_page_has_its_own_address(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("flaskehals.tasks.fetch_tasks", lambda *a: [])
+    monkeypatch.setattr("flaskehals.repositories.tasks.fetch_tasks", lambda *a: [])
     monkeypatch.setattr(
-        "flaskehals.reviewer_recommendations.fetch_recommendations", lambda *a: []
+        "flaskehals.repositories.reviewer_recommendations.fetch_recommendations",
+        lambda *a: [],
     )
     at = log_in(run_app())
     at = open_page(at, "new-task")
@@ -161,7 +164,7 @@ def test_each_page_has_its_own_address(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("auth_env")
 def test_log_out_available_on_every_page(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("flaskehals.tasks.fetch_tasks", lambda *a: [])
+    monkeypatch.setattr("flaskehals.repositories.tasks.fetch_tasks", lambda *a: [])
     at = log_in(run_app())
     for path in ("new-task", "tasks", ""):
         at = open_page(at, path)
@@ -173,3 +176,22 @@ def test_pages_require_authentication() -> None:
     at = run_app()
     assert not at._registered_pages or not at.sidebar.button
     assert on_login_page(at)
+
+
+@pytest.mark.usefixtures("auth_env", "neo4j_env")
+def test_review_tools_are_on_the_review_desk_not_on_developers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "flaskehals.repositories.developers.fetch_developer_overview", lambda *a: []
+    )
+    at = log_in(run_app())
+    assert not at.subheader or "Review bottlenecks" not in [
+        s.value for s in at.subheader
+    ]
+    assert "Sync now" not in [b.label for b in at.button]
+
+    at = open_page(at, "review-desk")
+    assert [t.value for t in at.title] == ["Review Desk"]
+    assert "Review bottlenecks" in [s.value for s in at.subheader]
+    assert "Sync now" in [b.label for b in at.button]

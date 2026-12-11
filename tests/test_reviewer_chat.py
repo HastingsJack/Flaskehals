@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from flaskehals.bottlenecks import ReviewerQueue, WaitingPullRequest
-from flaskehals.developer_scoring import DeveloperProfile
-from flaskehals.reviewer_chat import (
+from flaskehals.domain.bottlenecks import ReviewerQueue, WaitingPullRequest
+from flaskehals.domain.developer_scoring import DeveloperProfile
+from flaskehals.domain.reviewer_chat import (
     ChangeRefusedError,
     ChatAnswer,
     ChatData,
@@ -19,7 +19,7 @@ from flaskehals.reviewer_chat import (
 )
 
 WAITING = [
-    WaitingPullRequest(12, "Fix login", "Hans", "Peter", 60),
+    WaitingPullRequest(12, "Fix login", "Hans", "Peter", 60, lines=520),
     WaitingPullRequest(13, "Add chart", "Karen", None, 10),
     WaitingPullRequest(14, "Demo", "Ole", "Peter", 90, seeded=True),
 ]
@@ -104,6 +104,10 @@ def test_the_context_lists_the_waiting_pull_requests_queues_and_developers() -> 
     assert "Peter: 2 waiting" in text
     assert "<developers>Hans, Karen, Ole, Peter</developers>" in text
     assert "<details>" not in text
+
+
+def test_the_context_gives_the_size_of_each_waiting_pull_request() -> None:
+    assert "size=520 lines · Large" in context("who should review 12?")
 
 
 def test_the_context_adds_the_facts_of_a_pull_request_named_in_the_message() -> None:

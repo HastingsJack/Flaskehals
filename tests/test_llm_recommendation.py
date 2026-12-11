@@ -7,26 +7,24 @@ from unittest.mock import MagicMock
 
 import httpx
 import pytest
+from neo4j.exceptions import ServiceUnavailable
 
-from flaskehals.db import DataStoreError
-from flaskehals.developer_scoring import (
+from flaskehals.domain.developer_scoring import (
     AssignmentResult,
     DeveloperProfile,
     recommend_developer,
 )
-from flaskehals.llm_recommendation import (
+from flaskehals.domain.errors import OpenRouterError
+from flaskehals.domain.models import Task
+from flaskehals.integrations.openrouter import OpenRouterConfig, request_completion
+from flaskehals.repositories.db import UNAVAILABLE_MESSAGE
+from flaskehals.services import backend
+from flaskehals.services.llm_recommendation import (
     InvalidDecisionError,
     build_messages,
     decide_with_llm,
     parse_decision,
 )
-from flaskehals.models import Task
-from flaskehals.specification import (
-    OpenRouterConfig,
-    OpenRouterError,
-    request_completion,
-)
-from flaskehals.task_services import TaskServices, evaluate
 
 SPEC = "## Objective\nExport invoices as CSV using Postgres"
 HANS = DeveloperProfile(
@@ -181,42 +179,53 @@ def test_parse_decision_reports_unknown_names() -> None:
         parse_decision(reply("Mallory"), NAMES, None)
 
 
-def services(complete: Any, profiles: Any = None) -> TaskServices:
-    return TaskServices(
-        generate=None,
-        load_profiles=profiles or (lambda: PROFILES),
-        save_task=lambda task: "id",
-        load_tasks=list,
-        reassign_task=lambda *args: None,
-        load_recommendations=list,
-        complete=complete,
+@pytest.fixture
+def model(monkeypatch: pytest.MonkeyPatch, neo4j_env: None) -> list[str]:
+    """Hans and Peter in Neo4j, and a model that answers with the names given."""
+    answers: list[str] = []
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.setattr(
+        "flaskehals.repositories.tasks.fetch_developer_profiles",
+        lambda driver: PROFILES,
     )
-
-
-def test_evaluate_uses_the_model_decision() -> None:
-    result = evaluate(services(lambda m: reply("Hans")), "Invoices", SPEC)
-    assert result.recommended == "Hans"
-
-
-def test_evaluate_excludes_the_current_assignee() -> None:
-    result = evaluate(
-        services(lambda m: reply("Hans")), "Invoices", SPEC, "Hans", role="reviewer"
+    monkeypatch.setattr(
+        "flaskehals.integrations.openrouter.request_completion",
+        lambda config, messages, purpose: reply(answers.pop(0)),
     )
+    return answers
+
+
+def test_recommend_uses_the_model_decision(model: list[str]) -> None:
+    model.append("Hans")
+    assert backend.recommend("Invoices", SPEC).recommended == "Hans"
+
+
+def test_recommend_excludes_the_current_assignee(model: list[str]) -> None:
+    model.append("Hans")
+    result = backend.recommend("Invoices", SPEC, "Hans", role="reviewer")
     assert result.recommended == "Peter"
 
 
-def test_evaluate_without_a_model_is_rule_based_with_a_notice() -> None:
-    result = evaluate(services(None), "Invoices", SPEC)
+def test_recommend_without_a_model_is_rule_based_with_a_notice(
+    model: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    result = backend.recommend("Invoices", SPEC)
     assert result.recommended == "Hans"
     assert result.notice is not None and "not configured" in result.notice
 
 
-def test_evaluate_database_failure_is_a_notice() -> None:
-    def broken() -> list[DeveloperProfile]:
-        raise DataStoreError("Neo4j is unavailable.")
+def test_recommend_database_failure_is_a_notice(
+    model: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(driver: object) -> list[DeveloperProfile]:
+        raise ServiceUnavailable("down")
 
-    result = evaluate(services(lambda m: reply("Hans"), broken), "T", SPEC)
-    assert result.recommended is None and result.notice == "Neo4j is unavailable."
+    monkeypatch.setattr(
+        "flaskehals.repositories.tasks.fetch_developer_profiles", broken
+    )
+    result = backend.recommend("T", SPEC)
+    assert result.recommended is None and result.notice == UNAVAILABLE_MESSAGE
 
 
 CONFIG = OpenRouterConfig(api_key="sk-test", base_url="https://example.test/api/v1")
@@ -244,7 +253,7 @@ def test_label_command_stores_the_models_reviewer_and_reasoning(
 ) -> None:
     from fake_github import FakeGitHub, pr_json
 
-    from flaskehals import label_pull_requests as label_module
+    from flaskehals.services import label_pull_requests as label_module
 
     saved: list[Any] = []
     monkeypatch.setattr(label_module, "fetch_tasks", lambda *a: [TASK])
@@ -274,7 +283,7 @@ def test_label_command_never_labels_the_developer_as_reviewer(
 ) -> None:
     from fake_github import FakeGitHub, pr_json
 
-    from flaskehals import label_pull_requests as label_module
+    from flaskehals.services import label_pull_requests as label_module
 
     saved: list[Any] = []
     monkeypatch.setattr(label_module, "fetch_tasks", lambda *a: [TASK])
@@ -314,3 +323,53 @@ def test_a_reviewer_can_still_be_recommended() -> None:
         "developer", profiles, "T", "S", base, "Hans", ["Peter"],
     )  # fmt: skip
     assert result.recommended == "Peter" and result.notice is None
+
+
+def test_prompt_gives_role_and_level_as_context() -> None:
+    from flaskehals.domain.developer_scoring import DeveloperProfile
+    from flaskehals.services.llm_recommendation import _developer_block
+
+    block = _developer_block(
+        DeveloperProfile("Peter", experience_level="mid", role="DevOps"), None
+    )
+    assert "role: DevOps" in block
+    assert "experience_level: mid" in block
+
+
+# features/dashboard/pull-request-size.feature
+
+
+def test_label_command_gives_the_model_the_size_of_the_pull_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fake_github import FakeGitHub, pr_json
+
+    from flaskehals.services import label_pull_requests as label_module
+
+    monkeypatch.setattr(label_module, "fetch_tasks", lambda *a: [TASK])
+    monkeypatch.setattr(label_module, "fetch_developer_profiles", lambda *a: PROFILES)
+    monkeypatch.setattr(label_module, "fetch_recommendations", lambda *a: [])
+    monkeypatch.setattr(label_module, "save_recommendation", lambda *a: None)
+    monkeypatch.setattr(label_module, "mark_labelled", lambda *a: None)
+    fake = FakeGitHub(
+        [pr_json(5, head={"ref": "feat/task-1"}, additions=420, deletions=100)]
+    )
+    calls: list[list[dict[str, str]]] = []
+
+    def complete(messages: list[dict[str, str]]) -> str:
+        calls.append(messages)
+        return reply("Peter")
+
+    with fake.client() as client:
+        label_module.label_pull_requests(client, MagicMock(), complete)
+    system, user = calls[0][0]["content"], calls[0][1]["content"]
+    assert "<pull_request_size>520 lines · Large</pull_request_size>" in user
+    assert "short review queue" in system
+    assert "split" in system
+
+
+def test_no_size_rule_without_a_pull_request() -> None:
+    system, user = build_messages(
+        "reviewer", PROFILES, "T", SPEC, baseline("Hans"), "Hans"
+    )
+    assert "pull_request_size" not in system["content"] + user["content"]

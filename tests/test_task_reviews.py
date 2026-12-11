@@ -4,9 +4,9 @@ import pytest
 from neo4j.exceptions import ServiceUnavailable
 from test_task_creation import Fakes, fakes, go_to, open_task_page  # noqa: F401
 
-from flaskehals.developer_scoring import DeveloperScore
-from flaskehals.models import Task
-from flaskehals.reviewer_recommendations import ReviewerRecommendation
+from flaskehals.domain.developer_scoring import DeveloperScore
+from flaskehals.domain.models import Task
+from flaskehals.domain.reviewer_recommendation import ReviewerRecommendation
 
 pytestmark = pytest.mark.usefixtures("auth_env", "neo4j_env")
 
@@ -100,7 +100,7 @@ def test_tasks_still_shown_when_recommendations_cannot_be_loaded(
         raise ServiceUnavailable("down")
 
     monkeypatch.setattr(
-        "flaskehals.reviewer_recommendations.fetch_recommendations", boom
+        "flaskehals.repositories.reviewer_recommendations.fetch_recommendations", boom
     )
     at = go_to(open_task_page(), "Tasks")
     assert [e.label for e in at.expander] == [

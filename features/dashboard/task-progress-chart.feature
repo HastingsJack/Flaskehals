@@ -10,7 +10,7 @@ Feature: Task progress pie chart
   #   Not started: the task has no pull request
   #   Open PR:     the task has at least one open or draft pull request
   #   Finished:    the task only has merged or closed pull requests
-  # The time window slider and developer filter apply as for the other charts.
+  # The 14-day time window and the developer filter apply as for the other charts.
   # Figures come from Neo4j, so the dashboard does not call GitHub.
 
   Background:
@@ -54,7 +54,7 @@ Feature: Task progress pie chart
     Then the numbers in the slices should add up to the number of tasks inside the time window
 
   Scenario: The chart follows the time window and developer filter
-    When I change the slider or select a developer
+    When I open the developer dashboard or select a developer
     Then the pie chart should only count tasks inside the window
     And with a developer selected it should only count tasks assigned to that developer
 
@@ -65,7 +65,7 @@ Feature: Task progress pie chart
   Scenario: No tasks inside the window
     Given no task is inside the time window
     When I open the developer dashboard
-    Then a message should state that there are no tasks in the selected period
+    Then a message should state that there are no tasks in the last 14 days
     And no empty pie chart should be displayed
 
 # Technical constraints:

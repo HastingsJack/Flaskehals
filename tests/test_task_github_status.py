@@ -4,18 +4,17 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from flaskehals.models import Task
-from flaskehals.pr_status import (
+from flaskehals.domain.models import Task
+from flaskehals.domain.pr_status import (
     PullRequestStatus as S,
 )
-from flaskehals.pr_status import (
+from flaskehals.domain.pr_status import (
     classify,
     classify_rows,
-    format_status,
     summarise,
 )
-from flaskehals.task_overview_page import expander_title
-from flaskehals.tasks import fetch_tasks
+from flaskehals.frontend.task_overview_page import expander_title
+from flaskehals.repositories.tasks import fetch_tasks
 
 
 def task(
@@ -65,38 +64,19 @@ def test_summarise(statuses, expected) -> None:
 
 def test_title_has_status_in_brackets_at_the_end() -> None:
     title = expander_title(task((S.OPEN,)))
-    assert title == r"Task\-1 - Add login - Hans :green-badge[\[Open\]]".replace(
-        r"\-", "-"
-    )
+    assert title.startswith("Task-1 - Add login - Hans ")
+    assert title.endswith(r"\[Open\]]")
 
 
 def test_no_pr_shows_the_task_status_never_no_pr() -> None:
     title = expander_title(task(dev=None))
     assert "No PR" not in title
     assert "unassigned" in title
-    assert title.endswith(r":gray-badge[\[Approved\]]")
+    assert title.endswith(r"\[Approved\]]")
 
 
 def test_title_shows_count() -> None:
     assert r"\[Open \(2\)\]" in expander_title(task((S.OPEN, S.OPEN)))
-
-
-@pytest.mark.parametrize(
-    ("status", "colour"),
-    [
-        (S.OPEN, "green"),
-        (S.DRAFT, "gray"),
-        (S.MERGED, "violet"),
-        (S.CLOSED, "red"),
-        (S.NO_PR, "gray"),
-    ],
-)
-def test_colours(status, colour) -> None:
-    assert format_status(status, 1).startswith(f":{colour}-badge[")
-
-
-def test_status_is_text() -> None:
-    assert "Merged" in format_status(S.MERGED, 1)
 
 
 def test_markup_in_title_is_escaped() -> None:

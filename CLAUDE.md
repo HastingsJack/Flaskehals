@@ -19,6 +19,16 @@ The goal is to explore how GitHub data, graph modelling, and AI-supported recomm
 - Use type hints and write testable code.
 - Keep business logic independent of Streamlit where practical.
 
+### Layers (`src/flaskehals/`)
+Imports point downwards only: `frontend` → `services` → `repositories` / `integrations` → `domain`.
+- `frontend/`: Streamlit pages and views. They act as the controller: they call `services/backend.py` and never run Cypher or call GitHub.
+- `services/`: use cases that combine repositories and integrations (sync, reassignment, LLM recommendation). `backend.py` wires everything for the pages.
+- `repositories/`: Neo4j queries only. No business rules.
+- `integrations/`: GitHub and OpenRouter clients.
+- `domain/`: models, errors and pure rules. No Streamlit, Neo4j or HTTP.
+- `seed.py` and `seed_data.py` stay at the top level: they are a development CLI, not part of the app.
+- `tests/test_architecture.py` fails if an import points the wrong way.
+
 ## Development Workflow
 1. Read the relevant Gherkin feature file and inspect the existing code.
 2. Identify ambiguities and propose an implementation plan.
@@ -44,9 +54,9 @@ Do not silently change feature requirements or implement unrelated functionality
 - Avoid storing data in Neo4j when a simpler solution is sufficient.
 
 ## Recommendations & AI
-- Reviewer rankings must be deterministic and explainable.
-- Consider expertise, review history, workload, and availability.
-- Use the LLM primarily for explanations and assistance, not as the sole source of ranking decisions.
+- The LLM chooses the recommended developer or reviewer, so that expertise, review history, workload, and availability can be weighed with judgement instead of fixed weights.
+- The LLM's answer must be validated: reject it if it is not the requested JSON or names someone who is not a valid candidate.
+- Keep a deterministic, rule-based ranking as fallback when the LLM is unavailable or its answer is rejected, and always show its scores next to the LLM's choice so the recommendation can be traced to data.
 - Base AI responses on retrieved project data.
 
 ## Security

@@ -4,17 +4,17 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from flaskehals.bottlenecks import (
+from flaskehals.domain.bottlenecks import (
     DEFAULT_STUCK_HOURS,
     ReviewerQueue,
     WaitingPullRequest,
-    fetch_waiting_pull_requests,
     format_waiting,
     is_stuck,
     load_stuck_hours,
     longest_first,
     reviewer_queues,
 )
+from flaskehals.repositories.bottlenecks import fetch_waiting_pull_requests
 
 
 def waiting(

@@ -17,8 +17,9 @@ dependencies = [
 ]
 
 [project.scripts]
-flaskehals-sync = "flaskehals.sync:main"
-flaskehals-label = "flaskehals.label_pull_requests:main"
+flaskehals-sync = "flaskehals.services.sync:main"
+flaskehals-label = "flaskehals.services.label_pull_requests:main"
+flaskehals-seed = "flaskehals.seed:main"
 
 [build-system]
 requires = ["uv_build>=0.13.8,<0.14.0"]

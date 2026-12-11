@@ -2,7 +2,7 @@ import httpx
 import pytest
 from fake_github import REPO, FakeGitHub, comment_json, pr_json
 
-from flaskehals.github import (
+from flaskehals.integrations.github import (
     MAX_PAGES,
     GitHubConfig,
     GitHubError,

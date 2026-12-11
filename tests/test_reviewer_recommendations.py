@@ -4,13 +4,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from flaskehals.developer_scoring import AssignmentResult, DeveloperScore
-from flaskehals.github import PullRequest
-from flaskehals.models import Task
-from flaskehals.pr_planning import PullRequestPlan
-from flaskehals.reviewer_recommendations import (
+from flaskehals.domain.developer_scoring import AssignmentResult, DeveloperScore
+from flaskehals.domain.models import PullRequest, Task
+from flaskehals.domain.pr_planning import PullRequestPlan
+from flaskehals.domain.reviewer_recommendation import ReviewerRecommendation
+from flaskehals.repositories.reviewer_recommendations import (
     RecommendationSaveError,
-    ReviewerRecommendation,
     fetch_recommendations,
     mark_labelled,
     recommendation_key,

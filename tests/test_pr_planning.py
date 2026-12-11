@@ -2,10 +2,9 @@
 
 import pytest
 
-from flaskehals.developer_scoring import DeveloperProfile
-from flaskehals.github import PullRequest
-from flaskehals.models import Task
-from flaskehals.pr_planning import (
+from flaskehals.domain.developer_scoring import DeveloperProfile
+from flaskehals.domain.models import PullRequest, Task
+from flaskehals.domain.pr_planning import (
     PullRequestPlan,
     Skipped,
     developer_label_changes,

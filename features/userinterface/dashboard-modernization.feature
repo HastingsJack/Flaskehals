@@ -26,10 +26,10 @@ Feature: Modern, easy-to-scan dashboard
     Then the page should be divided into the sections "Overview", "Charts" and "Developers"
     And each section should have a visible heading
 
-  Scenario: Place the filters together
+  Scenario: Place the filter above the charts
     When I open the dashboard
-    Then the time window slider and the developer filter should be displayed side by side
-    And they should be placed directly above the charts they control
+    Then the developer filter should be placed directly above the charts it controls
+    And a note should state the 14-day time window
 
   Scenario: Show charts side by side
     When I open the dashboard on a wide screen

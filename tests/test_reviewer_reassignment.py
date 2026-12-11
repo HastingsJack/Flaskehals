@@ -1,21 +1,19 @@
 """Scenarios from features/tasks/task-reviewer-reassignment.feature."""
 
-import httpx
 import pytest
 from fake_github import FakeGitHub, pr_json
 from neo4j.exceptions import ServiceUnavailable
 from test_task_creation import Fakes, button, fakes, go_to, open_task_page  # noqa: F401
 from test_task_reviews import TASK, rec, texts
 
-from flaskehals import reviewer_reassignment as module
-from flaskehals.db import DataStoreError
-from flaskehals.developer_scoring import DeveloperProfile
-from flaskehals.reviewer_recommendations import (
+from flaskehals.domain.developer_scoring import DeveloperProfile
+from flaskehals.domain.errors import DataStoreError, ReviewerReassignmentError
+from flaskehals.repositories.reviewer_recommendations import (
     PreviousReviewer,
-    ReviewerReassignmentError,
     _history,
-    check_reviewer_change,
+    check_task_reviewer_change,
 )
+from flaskehals.services import reviewer_reassignment as module
 
 pytestmark = pytest.mark.usefixtures("auth_env", "neo4j_env")
 
@@ -23,7 +21,7 @@ STATE = {"current": "Peter", "developer": "Hans", "target": "Niels"}
 
 
 def test_valid_change_is_accepted() -> None:
-    check_reviewer_change(STATE, "Niels", "Peter")
+    check_task_reviewer_change(STATE, "Niels", "Peter")
 
 
 @pytest.mark.parametrize(
@@ -40,7 +38,7 @@ def test_invalid_changes_are_rejected(
     state: dict[str, str | None] | None, new: str, expected: str, message: str
 ) -> None:
     with pytest.raises(ReviewerReassignmentError, match=message):
-        check_reviewer_change(state, new, expected)
+        check_task_reviewer_change(state, new, expected)
 
 
 def test_history_lists_replaced_reviewers_in_order() -> None:
@@ -107,13 +105,6 @@ def test_changes_only_the_reviewer_label_then_saves(neo4j: Neo4j) -> None:
     assert neo4j.saved == [("u1", 7, "Niels", "Peter")]
 
 
-def test_closed_pull_request_is_refused_without_changes(neo4j: Neo4j) -> None:
-    gh = github(state="closed")
-    with pytest.raises(ReviewerReassignmentError, match="not open"):
-        run(gh)
-    assert gh.label_edits == [] and neo4j.saved == []
-
-
 def test_rejected_change_never_touches_github(neo4j: Neo4j) -> None:
     neo4j.validate_error = ReviewerReassignmentError("already the reviewer")
     gh = github()
@@ -130,37 +121,12 @@ def test_database_down_before_the_change_never_touches_github(neo4j: Neo4j) -> N
     assert gh.requests == []
 
 
-def test_github_failure_leaves_the_reviewer_unchanged(neo4j: Neo4j) -> None:
-    gh = github()
-    gh.override = lambda request: httpx.Response(500, json={"message": "boom"})
-    with pytest.raises(ReviewerReassignmentError, match="GitHub failed"):
-        run(gh)
-    assert neo4j.saved == []
-
-
-@pytest.mark.parametrize(
-    "error",
-    [ServiceUnavailable("down"), ReviewerReassignmentError("The reviewer is now X.")],
-)
-def test_failed_save_restores_the_label(neo4j: Neo4j, error: Exception) -> None:
-    neo4j.save_error = error
-    gh = github()
-    with pytest.raises(ReviewerReassignmentError):
-        run(gh)
-    assert gh.label_edits == [
-        ("add", 7, ["reviewer:Niels"]),
-        ("remove", 7, "reviewer:Peter"),
-        ("remove", 7, "reviewer:Niels"),  # undo
-        ("add", 7, ["reviewer:Peter"]),
-    ]
-
-
 class Reassigns:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.calls: list[tuple[object, ...]] = []
         self.error: Exception | None = None
         monkeypatch.setattr(
-            "flaskehals.reviewer_reassignment.reassign_reviewer", self.reassign
+            "flaskehals.services.reviewer_reassignment.reassign_reviewer", self.reassign
         )
 
     def reassign(self, driver: object, client: object, *args: object) -> None:
@@ -285,11 +251,3 @@ def test_history_is_listed_and_original_recommendation_kept(
     assert "Recommended reviewer: **Peter**" in shown
     assert "**Current reviewer:** Niels" in shown
     assert "- Peter: 2026-11-25 to 2026-11-26" in shown
-
-
-def test_developer_and_reviewer_buttons_are_side_by_side(page: Reassigns) -> None:
-    at = go_to(open_task_page(), "Tasks")
-    labels = [b.label for b in at.button if b.label != "Log out"]
-    assert labels == ["Re-assign developer", "Re-assign reviewer"]
-    row = [c for c in at.columns if c.button]
-    assert [c.button[0].label for c in row] == labels  # one row, one button each

@@ -19,17 +19,17 @@ Feature: Reviewer suggestions for stuck pull requests
     And the application is connected to Neo4j
     And a pull request is stuck
 
-  # Suggestion column
+  # Suggested reviewer column
 
   Scenario: Show a suggestion in the waiting table
     When I open the dashboard
-    Then the waiting table should have a "Suggestion" column
+    Then the waiting table should have a "Suggested reviewer" column
     And the stuck pull request should show the name of the suggested reviewer
 
   Scenario: Pull requests that are not stuck have no suggestion
     Given a pull request is waiting but not stuck
     When I open the dashboard
-    Then its "Suggestion" cell should be empty
+    Then its "Suggested reviewer" cell should be empty
 
   Scenario: Never suggest the current reviewer
     Given the stuck pull request has the reviewer "Peter"
@@ -53,7 +53,7 @@ Feature: Reviewer suggestions for stuck pull requests
   Scenario: No suitable developer
     Given no other developer has a score above zero
     When I open the dashboard
-    Then the "Suggestion" cell should say "No suggestion"
+    Then the "Suggested reviewer" cell should say "No suggestion"
 
   # Explanation
   # The explanation is asked for in the reviewer chat (reviewer-chat.feature). The waiting

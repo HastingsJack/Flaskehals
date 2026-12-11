@@ -6,15 +6,17 @@ import httpx
 import pytest
 from fake_github import FakeGitHub, comment_json, pr_json
 
-from flaskehals.db import DataStoreError
-from flaskehals.github import GitHubConfig
-from flaskehals.sync import sync_from_github
+from flaskehals.domain.errors import DataStoreError
+from flaskehals.integrations.github import GitHubConfig
+from flaskehals.services.sync import sync_from_github
 
 CONFIG = GitHubConfig(token="secret-token", repository="octo/repo")
 
 
 def use(monkeypatch: pytest.MonkeyPatch, gh: FakeGitHub) -> None:
-    monkeypatch.setattr("flaskehals.sync.GitHubClient", lambda config: gh.client())
+    monkeypatch.setattr(
+        "flaskehals.services.sync.GitHubClient", lambda config: gh.client()
+    )
 
 
 def test_the_sync_reports_how_many_pull_requests_and_comments(

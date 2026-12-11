@@ -7,9 +7,10 @@ import pytest
 from fake_github import FakeGitHub, pr_json
 from neo4j.exceptions import ServiceUnavailable
 
-from flaskehals import reviewer_change as module
-from flaskehals.reviewer_change import change_reviewer, check_change
-from flaskehals.reviewer_recommendations import ReviewerReassignmentError
+from flaskehals.domain.errors import ReviewerReassignmentError
+from flaskehals.domain.reviewer_rules import check_pull_request_reviewer_change
+from flaskehals.services import reviewer_change as module
+from flaskehals.services.reviewer_change import change_reviewer
 
 STATE = {
     "state": "open",
@@ -21,11 +22,11 @@ STATE = {
 
 
 def test_a_valid_change_is_accepted() -> None:
-    check_change(STATE, "Karen", "Peter")
+    check_pull_request_reviewer_change(STATE, "Karen", "Peter")
 
 
 def test_a_pull_request_without_reviewer_can_get_one() -> None:
-    check_change({**STATE, "current": None}, "Karen", "")
+    check_pull_request_reviewer_change({**STATE, "current": None}, "Karen", "")
 
 
 @pytest.mark.parametrize(
@@ -44,7 +45,7 @@ def test_changes_that_are_not_allowed_are_refused(
     state: dict[str, Any] | None, new: str, expected: str, message: str
 ) -> None:
     with pytest.raises(ReviewerReassignmentError, match=message):
-        check_change(state, new, expected)
+        check_pull_request_reviewer_change(state, new, expected)
 
 
 class Neo4j:
@@ -53,7 +54,7 @@ class Neo4j:
         self.save_error: Exception | None = None
         self.saved: list[tuple[object, ...]] = []
         monkeypatch.setattr(module, "_validate", self.validate)
-        monkeypatch.setattr(module, "_save", self.save)
+        monkeypatch.setattr(module, "save_pull_request_reviewer", self.save)
 
     def validate(self, driver: object, *args: object) -> None:
         if self.validate_error:

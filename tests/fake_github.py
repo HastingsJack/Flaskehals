@@ -7,7 +7,7 @@ from urllib.parse import unquote
 
 import httpx
 
-from flaskehals.github import GitHubClient, GitHubConfig
+from flaskehals.integrations.github import GitHubClient, GitHubConfig
 
 REPO = "octo/repo"
 

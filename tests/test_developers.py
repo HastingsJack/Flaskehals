@@ -5,15 +5,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from flaskehals.developers import (
-    DEFAULT_AVATAR,
-    DeveloperOverview,
-    MergeStats,
-    fetch_developer_overview,
-    resolve_picture,
-)
+from flaskehals.domain.developers import DeveloperOverview, MergeStats
+from flaskehals.frontend.pictures import DEFAULT_AVATAR, resolve_picture
+from flaskehals.repositories.developers import fetch_developer_overview
 
 ZERO_STATS = {
+    "role": None,
+    "experience_level": None,
     "authored_merged": 0,
     "commented_merged": 0,
 }
@@ -89,6 +87,8 @@ def test_fetch_maps_merge_statistics() -> None:
                 "open_pull_requests": 0,
                 "review_assignments": 0,
                 "assigned_tasks": 0,
+                "role": None,
+                "experience_level": None,
                 "authored_merged": 4,
                 "commented_merged": 5,
             }

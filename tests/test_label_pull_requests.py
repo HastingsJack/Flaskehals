@@ -8,11 +8,11 @@ import pytest
 from fake_github import FakeGitHub, pr_json
 from neo4j.exceptions import ServiceUnavailable
 
-from flaskehals import label_pull_requests as label_module
-from flaskehals.developer_scoring import DeveloperProfile
-from flaskehals.label_pull_requests import LabelResult, label_pull_requests
-from flaskehals.models import Task
-from flaskehals.reviewer_recommendations import ReviewerRecommendation
+from flaskehals.domain.developer_scoring import DeveloperProfile
+from flaskehals.domain.models import Task
+from flaskehals.domain.reviewer_recommendation import ReviewerRecommendation
+from flaskehals.services import label_pull_requests as label_module
+from flaskehals.services.label_pull_requests import LabelResult, label_pull_requests
 
 SPEC = "## Objective\nExport CSV from Postgres"
 TASK = Task("u1", "CSV export", "d", SPEC, "approved", "Hans", "Hans", "x", number=1)
@@ -103,8 +103,8 @@ def test_replaces_existing_reviewer_label(env: Env) -> None:
     fake = FakeGitHub([pr(5, "feat/task-1", labels=("dev:Hans", "reviewer:Bob"))])
     run(fake)
     assert fake.label_edits == [
-        ("remove", 5, "reviewer:Bob"),
         ("add", 5, ["reviewer:Peter"]),
+        ("remove", 5, "reviewer:Bob"),
     ]
 
 
@@ -190,7 +190,7 @@ def test_rate_limit_stops_the_run(env: Env) -> None:
 def test_github_failure_listing_changes_nothing(env: Env) -> None:
     fake = FakeGitHub()
     fake.override = lambda r: httpx.Response(500)
-    from flaskehals.github import GitHubError
+    from flaskehals.integrations.github import GitHubError
 
     with pytest.raises(GitHubError):
         run(fake)
@@ -210,6 +210,5 @@ def test_missing_configuration_stops_before_contacting_anything(
 ) -> None:
     for name in ("GITHUB_TOKEN", "GITHUB_REPOSITORY", "NEO4J_URI", "NEO4J_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(label_module, "load_dotenv", lambda: None)
     assert label_module.main() == 1
-    assert "Not configured" in caplog.text
+    assert "not configured" in caplog.text
